@@ -5,7 +5,8 @@ __all__ = [
     'first',
     'contains',
     'select',
-    'reduce'
+    'reduce',
+    'apply'
 ]
 
 
@@ -98,3 +99,11 @@ def reduce[ItemType, ReduceType](
         result = reduce_function(item, result)
 
     return result
+
+
+def apply[ItemType](
+        item_list: Iterable[ItemType],
+        apply_function: Callable[[ItemType], None]
+):
+    for item in item_list:
+        apply_function(item)
