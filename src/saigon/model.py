@@ -232,14 +232,19 @@ class QueryDataParams[QuerySelection: BaseModel](BaseModelNoExtra):
         return params_dict
 
     @model_validator(mode='before')
-    def validate_model(cls, query_params: Any) -> Self:
-        if isinstance(query_params, dict):
-            return dict(
-                max_count=query_params.pop("MaxCount", None),
-                query=query_params
-            )
+    def validate_model(cls, query_params: Any) -> Any:
+        if not isinstance(query_params, dict):
+            return query_params
 
-        return query_params
+        # Constructor / model form already has structured fields.
+        if 'query' in query_params or 'max_count' in query_params:
+            return query_params
+
+        flattened = dict(query_params)
+        return {
+            'max_count': flattened.pop('MaxCount', None),
+            'query': flattened or None,
+        }
 
     @classmethod
     def camelcase_keys(cls, object_dict: Dict[str, Any]) -> Dict[str, Any]:
