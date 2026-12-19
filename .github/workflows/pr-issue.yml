@@ -10,28 +10,55 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-issue:
-    name: pr-issue
+  title:
+    name: title
     runs-on: ubuntu-latest
+    outputs:
+      issue: ${{ steps.parse.outputs.issue }}
     steps:
-      - name: Require title and Development-linked open issue
+      - id: parse
         env:
-          GH_TOKEN: ${{ github.token }}
-          OWNER: ${{ github.repository_owner }}
-          REPO: ${{ github.event.repository.name }}
-          PR: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
-
           if [[ ! "$TITLE" =~ ^#([0-9]+):\ (.+)$ ]]; then
             echo "PR title must be '#<issue>: <title>' (example: '#42: restore venv execute bits')."
             echo "Got: ${TITLE}"
             exit 1
           fi
+          echo "issue=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "Issue from title: #${BASH_REMATCH[1]}"
 
-          title_issue="${BASH_REMATCH[1]}"
-          echo "Issue from title: #${title_issue}"
+  branch:
+    name: branch
+    needs: title
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          ISSUE: ${{ needs.title.outputs.issue }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$HEAD_REF" =~ ^feature/${ISSUE}-.+$ ]]; then
+            echo "Source branch must be 'feature/${ISSUE}-<desc>' (example: feature/${ISSUE}-restore-venv-bits)."
+            echo "Got: ${HEAD_REF}"
+            exit 1
+          fi
+          echo "Source branch: ${HEAD_REF}"
+
+  linked-issue:
+    name: linked-issue
+    needs: title
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ needs.title.outputs.issue }}
+        run: |
+          set -euo pipefail
 
           gh api graphql -f query='
             query($owner:String!,$repo:String!,$pr:Int!){
@@ -57,9 +84,9 @@ jobs:
 
           jq -r '.[] | "#\(.number) (\(.state)): \(.title)"' /tmp/linked.json
 
-          open="$(jq --argjson n "$title_issue" '[.[] | select(.state=="OPEN" and .number==$n)] | length' /tmp/linked.json)"
+          open="$(jq --argjson n "$ISSUE" '[.[] | select(.state=="OPEN" and .number==$n)] | length' /tmp/linked.json)"
           if [[ "$open" -lt 1 ]]; then
-            echo "Title #${title_issue} must be an open issue linked under Development."
+            echo "Title #${ISSUE} must be an open issue linked under Development."
             echo "Then re-run this check: linking in Development does not start a new run by itself."
             exit 1
           fi
