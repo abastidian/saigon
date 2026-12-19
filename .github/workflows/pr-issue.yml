@@ -14,33 +14,41 @@ jobs:
     name: pr-issue
     runs-on: ubuntu-latest
     steps:
-      - name: Require PR title and linked open issue
+      - name: Require a Development-linked open issue
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: ${{ github.event.pull_request.title }}
-          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
 
-          if [[ ! "$TITLE" =~ ^#([0-9]+):\ (.+)$ ]]; then
-            echo "PR title must be '#<issue>: <title>' (example: '#42: restore venv execute bits')."
-            echo "Got: ${TITLE}"
+          gh api graphql -f query='
+            query($owner:String!,$repo:String!,$pr:Int!){
+              repository(owner:$owner,name:$repo){
+                pullRequest(number:$pr){
+                  closingIssuesReferences(first:10){
+                    nodes { number state title }
+                  }
+                }
+              }
+            }' \
+            -F owner="$OWNER" -F repo="$REPO" -F pr="$PR" \
+            --jq '.data.repository.pullRequest.closingIssuesReferences.nodes' \
+            > /tmp/linked.json
+
+          count="$(jq 'length' /tmp/linked.json)"
+          if [[ "$count" -lt 1 ]]; then
+            echo "This PR has no linked issue."
+            echo "In the PR sidebar, open Development and link an issue."
+            echo "Then re-run this check: linking in Development does not start a new run by itself."
             exit 1
           fi
 
-          issue="${BASH_REMATCH[1]}"
-          echo "Issue from title: #${issue}"
+          jq -r '.[] | "#\(.number) (\(.state)): \(.title)"' /tmp/linked.json
 
-          if ! gh issue view "$issue" --repo "$REPO" --json number,state,title > /tmp/issue.json; then
-            echo "Issue #${issue} was not found in ${REPO}."
-            exit 1
-          fi
-
-          state="$(gh issue view "$issue" --repo "$REPO" --json state --jq .state)"
-          issue_title="$(gh issue view "$issue" --repo "$REPO" --json title --jq .title)"
-          echo "Found #${issue} (${state}): ${issue_title}"
-
-          if [[ "$state" != "OPEN" ]]; then
-            echo "Issue #${issue} must be open."
+          open="$(jq '[.[] | select(.state=="OPEN")] | length' /tmp/linked.json)"
+          if [[ "$open" -lt 1 ]]; then
+            echo "At least one linked issue must be open."
             exit 1
           fi
