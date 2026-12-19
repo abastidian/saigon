@@ -14,7 +14,7 @@ jobs:
     name: pr-issue
     runs-on: ubuntu-latest
     steps:
-      - name: Require '#<issue>: title' and a linked open issue
+      - name: Require PR title and linked open issue
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ github.event.pull_request.title }}
