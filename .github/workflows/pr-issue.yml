@@ -1,0 +1,53 @@
+name: PR issue
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  pr-issue:
+    name: pr-issue
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require '#<issue>: title' and a linked open issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$TITLE" =~ ^#([0-9]+):\ (.+)$ ]]; then
+            echo "PR title must be '#<issue>: <title>' (example: '#42: restore venv execute bits')."
+            echo "Got: ${TITLE}"
+            exit 1
+          fi
+
+          issue="${BASH_REMATCH[1]}"
+          echo "Issue from title: #${issue}"
+
+          if ! gh issue view "$issue" --repo "$REPO" --json number,state,title > /tmp/issue.json; then
+            echo "Issue #${issue} was not found in ${REPO}."
+            exit 1
+          fi
+
+          state="$(gh issue view "$issue" --repo "$REPO" --json state --jq .state)"
+          issue_title="$(gh issue view "$issue" --repo "$REPO" --json title --jq .title)"
+          echo "Found #${issue} (${state}): ${issue_title}"
+
+          if [[ "$state" != "OPEN" ]]; then
+            echo "Issue #${issue} must be open."
+            exit 1
+          fi
+
+          # GitHub links/closes the issue from these keywords in the PR body.
+          if ! echo "$BODY" | grep -Eiq "(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#${issue}\b"; then
+            echo "PR body must mention the same issue with a closing keyword, e.g. 'Fixes #${issue}'."
+            exit 1
+          fi
