@@ -32,7 +32,7 @@ aws = [
     "mypy-boto3-sqs~=1.44.0",
     "mypy_boto3_secretsmanager~=1.44.2",
     "mypy_boto3_cognito_idp~=1.44.7",
-    "mypy_boto3_cognito_identity~=1.44.7",
+    "mypy_boto3_cognito_identity~=1.44.0",
     "mypy-boto3-ssm~=1.44.8",
     "pyjwt~=2.15.1",
 ]
