@@ -1,3 +1,6 @@
+import hmac
+import hashlib
+import base64
 import uuid
 from functools import cached_property
 from types import MappingProxyType
@@ -36,6 +39,9 @@ def get_user_pool_identity_from_iam_auth_provider(
     This function parses the AWS Cognito IAM Auth Provider header string to
     isolate and return the UUID representing the user's identity within
     the Cognito User Pool.
+
+    The value is taken from a client-visible header. Only use this behind a
+    trusted edge (API Gateway) that overwrites ``X-Cognito-AuthProvider``.
 
     Args:
         iam_auth_provider (str): The value of the 'X-Cognito-AuthProvider' header,
@@ -238,9 +244,11 @@ class CognitoClientConfig(CognitoIdpConfig):
     Attributes:
         identity_pool_id (str): The ID of the Cognito Identity Pool.
         client_id (str): The Client ID associated with the User Pool app client.
+        client_secret (Optional[str]): App client secret, used for SECRET_HASH.
     """
     identity_pool_id: str
     client_id: str
+    client_secret: Optional[str] = None
 
 
 class CognitoClient(CognitoIdp):
@@ -288,23 +296,33 @@ class CognitoClient(CognitoIdp):
             AuthenticationResultTypeTypeDef: A dictionary containing the authentication result,
                 including ID, Access, and Refresh tokens if successful.
         """
+        auth_parameters = {
+            'USERNAME': username,
+            'PASSWORD': password,
+        }
+        if secret_hash := self._secret_hash(username):
+            auth_parameters['SECRET_HASH'] = secret_hash
         response = self._idp_client.initiate_auth(
             ClientId=self._config.client_id,
             AuthFlow='USER_PASSWORD_AUTH',
-            AuthParameters={
-                'USERNAME': username,
-                'PASSWORD': password
-            }
+            AuthParameters=auth_parameters
         )
         if response.get("ChallengeName", None) == "NEW_PASSWORD_REQUIRED":
+            if not new_password:
+                raise ValueError(
+                    'NEW_PASSWORD_REQUIRED: pass new_password; the previous password is not reused'
+                )
+            challenge_responses = {
+                "USERNAME": username,
+                "NEW_PASSWORD": new_password,
+            }
+            if secret_hash:
+                challenge_responses['SECRET_HASH'] = secret_hash
             response = self._idp_client.respond_to_auth_challenge(
                 ClientId=self._config.client_id,
                 ChallengeName="NEW_PASSWORD_REQUIRED",
                 Session=response["Session"],
-                ChallengeResponses={
-                    "USERNAME": username,
-                    "NEW_PASSWORD": new_password if new_password else password
-                },
+                ChallengeResponses=challenge_responses,
             )
 
         return response['AuthenticationResult']
@@ -336,6 +354,17 @@ class CognitoClient(CognitoIdp):
         )
 
         return credentials_response['Credentials']
+
+    def _secret_hash(self, username: str) -> Optional[str]:
+        client_secret = getattr(self._config, 'client_secret', None)
+        if not client_secret:
+            return None
+        digest = hmac.new(
+            client_secret.encode(),
+            f"{username}{self._config.client_id}".encode(),
+            hashlib.sha256,
+        ).digest()
+        return base64.b64encode(digest).decode()
 
     @cached_property
     def get_cognito_url(self):

@@ -44,6 +44,8 @@ class HeaderContext[IdentityId: uuid.UUID | str](BaseModel):
     This Pydantic model is designed to easily parse relevant HTTP headers
     It also provides utility methods for serialization and creating contexts programmatically.
 
+    Identity headers are client-controlled unless a trusted proxy overwrites them.
+
     Attributes:
         identity_id (IdentityId): The unique identifier representing the user's identity
             obtained from the corresponding alias header. This field is frozen.
@@ -56,7 +58,7 @@ class HeaderContext[IdentityId: uuid.UUID | str](BaseModel):
         frozen=True
     )
     request_id: Optional[str] = Field(
-        random_request_id(),
+        default_factory=random_request_id,
         alias=DEFAULT_API_REQUEST_ID_HEADER_NAME,
         frozen=True
     )

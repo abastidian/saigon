@@ -1,3 +1,4 @@
+import base64
 import stat
 import fnmatch
 import tempfile
@@ -20,6 +21,26 @@ class SftpCredentials(BaseModelNoExtra):
     port: int
     username: str
     password: str
+    host_key: str
+
+
+def _pkey_from_openssh(host_key: str) -> paramiko.PKey:
+    parts = host_key.split()
+    if len(parts) < 2:
+        raise ValueError('host_key must be an OpenSSH public key (type + base64)')
+    key_type, blob = parts[0], parts[1]
+    key_cls = {
+        'ssh-rsa': paramiko.RSAKey,
+        'rsa-sha2-256': paramiko.RSAKey,
+        'rsa-sha2-512': paramiko.RSAKey,
+        'ssh-ed25519': paramiko.Ed25519Key,
+        'ecdsa-sha2-nistp256': paramiko.ECDSAKey,
+        'ecdsa-sha2-nistp384': paramiko.ECDSAKey,
+        'ecdsa-sha2-nistp521': paramiko.ECDSAKey,
+    }.get(key_type)
+    if key_cls is None:
+        raise ValueError(f'Unsupported SFTP host key type: {key_type}')
+    return key_cls(data=base64.b64decode(blob))
 
 
 class SftpClient:
@@ -28,7 +49,9 @@ class SftpClient:
             (credentials.host, credentials.port)
         )
         self._transport.connect(
-            username=credentials.username, password=credentials.password
+            hostkey=_pkey_from_openssh(credentials.host_key),
+            username=credentials.username,
+            password=credentials.password,
         )
         self._client = paramiko.SFTPClient.from_transport(self._transport)
 
@@ -46,10 +69,15 @@ class SftpClient:
             if pattern and not fnmatch.fnmatch(attr.filename, pattern):
                 continue
 
-            if date_range and not (
-                    date_range.start.timestamp() <= attr.st_mtime <= date_range.end.timestamp()
-            ):
-                continue
+            if date_range:
+                if attr.st_mtime is None:
+                    continue
+                if not (
+                    date_range.start.timestamp()
+                    <= attr.st_mtime
+                    <= date_range.end.timestamp()
+                ):
+                    continue
 
             filtered.append(attr.filename)
 

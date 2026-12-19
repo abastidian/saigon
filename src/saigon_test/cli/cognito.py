@@ -1,5 +1,6 @@
 import sys
 import argparse
+import getpass
 from typing import Optional
 from pprint import pprint
 
@@ -28,17 +29,15 @@ class CognitoCli:
         self._cli_params = cli_params
 
     def _handle_login(self, parse_args: argparse.Namespace):
+        password = parse_args.password or getpass.getpass('Password: ')
         auth_result = self._client.login_user(
-            parse_args.username, parse_args.password
+            parse_args.username, password
         )
-        print('Client successfully logged in with id token:')
-        pprint(auth_result, indent=1)
+        print('Client successfully logged in.')
+        print(f"Token use expires in {auth_result.get('ExpiresIn')} seconds.")
 
-        identity_creds = self._client.get_iam_credentials(
-            auth_result['IdToken']
-        )
-        print('Retrieved identity credentials:')
-        pprint(identity_creds, indent=1)
+        self._client.get_iam_credentials(auth_result['IdToken'])
+        print('Retrieved identity credentials (not printed).')
 
     def _handle_create_user(self, parse_args: argparse.Namespace):
         user_id, already_exists = self._client.create_user(
@@ -107,7 +106,10 @@ def main():
         help='logins as the specified user',
     )
     parser_login.add_argument('-u', '--username', required=True)
-    parser_login.add_argument('-p', '--password', required=True)
+    parser_login.add_argument(
+        '-p', '--password',
+        help='Password (omit to prompt; avoid argv so it is not visible in ps)'
+    )
 
     # create-user command
     subcommand = 'create-user'
@@ -116,7 +118,7 @@ def main():
         aliases=subcommand_aliases[subcommand],
         help='Creates the user given by its username and options',
     )
-    parser_create.add_argument('-u', '--username')
+    parser_create.add_argument('-u', '--username', required=True)
     parser_create.add_argument(
         '--notify', action='store_true', default=False
     )
@@ -145,6 +147,8 @@ def main():
 
     except Exception as exc:
         print(f"Error: {exc}")
+        return 1
+    return 0
 
 
 if __name__ == '__main__':

@@ -42,7 +42,7 @@ class AwsSecretVault(SecretVault):
         secret_response = self._secrets_client.get_secret_value(
             SecretId=secret_name
         )
-        return secret_response['SecretString']
+        return _secret_payload(secret_response)
 
 
 class AwsSecretBaseDbEnv(BaseDbEnv):
@@ -90,5 +90,16 @@ def get_secret_as_model[SecretModel: BaseModel](
         SecretId=secret_name
     )
     return model_type.model_validate_json(
-        secret_response['SecretString']
+        _secret_payload(secret_response)
     )
+
+
+def _secret_payload(secret_response: dict) -> str:
+    if secret_response.get('SecretString') is not None:
+        return secret_response['SecretString']
+    binary = secret_response.get('SecretBinary')
+    if binary is None:
+        raise KeyError('Secret has neither SecretString nor SecretBinary')
+    if isinstance(binary, str):
+        return binary
+    return binary.decode()

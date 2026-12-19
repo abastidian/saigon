@@ -65,16 +65,16 @@ class EnvironmentRepository(KeyValueRepository):
     ) -> Optional[KeyValueRepository.ValueType]:
         value_parser = self._VALUE_PARSERS.get(key_type, key_type)
         formatted_value = os.getenv(key)
-        return value_parser(formatted_value) if formatted_value else None
+        return value_parser(formatted_value) if formatted_value is not None else None
 
     @override
     def set_by_name[V: KeyValueRepository.ValueType](
             self, key: str, value: V
     ) -> Optional[V]:
-        if value:
-            os.environ[key] = str(value)
-        else:
+        if value is None:
             os.environ.pop(key, None)
+        else:
+            os.environ[key] = str(value)
 
 
 class Environment(abc.ABC, BaseModel):
@@ -132,7 +132,7 @@ class Environment(abc.ABC, BaseModel):
         return {
             var: value
             for var, _ in self.__class__.model_fields.items()
-            if (value := kwargs.get(var, os.getenv(var)))
+            if (value := kwargs.get(var, os.getenv(var))) is not None
         }
 
     def setvars(self) -> Self:
@@ -146,10 +146,11 @@ class Environment(abc.ABC, BaseModel):
             Self: The current instance, allowing for method chaining.
         """
         for var, _ in self.__class__.model_fields.items():
-            if value := getattr(self, var):
+            value = getattr(self, var)
+            if value is not None:
                 os.environ[var] = str(value)
 
-        return self.__class__()
+        return self
 
 
 NodeEntityType = TypeVar('NodeEntityType', bound=BaseModel)

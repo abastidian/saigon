@@ -92,7 +92,7 @@ class TestModels:
         start = datetime(2023, 1, 1)
         end = datetime(2023, 1, 2)
         tr = TimeRange(start=start, end=end)
-        assert tr.length() == timedelta(days=1)
+        assert tr.length == timedelta(days=1)
 
         # Test default end (now)
         tr2 = TimeRange(start=start)

@@ -122,7 +122,13 @@ __all__ = [
 
 
 _LOG_CONTEXT = ContextVar('log-context', default={})
-_LOG_CONTEXT_MGR = ContextVar('log-context-mgr')
+_LOG_CONTEXT_MGR = ContextVar('log-context-mgr', default=None)
+_PROTECTED_LOG_RECORD_KEYS = set(RESERVED_ATTRS) | {
+    'msg', 'args', 'name', 'levelname', 'levelno', 'pathname', 'filename',
+    'module', 'exc_info', 'exc_text', 'stack_info', 'lineno', 'funcName',
+    'created', 'msecs', 'relativeCreated', 'thread', 'threadName',
+    'processName', 'process', 'message', 'asctime', 'taskName',
+}
 
 
 class __ContextLogFilter(logging.Filter):
@@ -133,7 +139,8 @@ class __ContextLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         logging_context = _LOG_CONTEXT.get()
         for key, value in logging_context.items():
-            record.__dict__[key] = value
+            if key not in _PROTECTED_LOG_RECORD_KEYS:
+                record.__dict__[key] = value
         return True
 
 
@@ -167,7 +174,6 @@ def enable_log_context(log_prefix: Optional[str] = None):
     )
     logger = logging.getLogger()
     logger.setLevel(logging.INFO)
-    is_missing_context_filter = True
     if not logger.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(json_formatter)
@@ -176,12 +182,11 @@ def enable_log_context(log_prefix: Optional[str] = None):
         return
 
     for handler in logger.handlers:
-        for set_filter in handler.filters:
-            if isinstance(set_filter, __ContextLogFilter):
-                is_missing_context_filter = False
-                break
-
-        if is_missing_context_filter:
+        has_context_filter = any(
+            isinstance(set_filter, __ContextLogFilter)
+            for set_filter in handler.filters
+        )
+        if not has_context_filter:
             handler.addFilter(_CONTEXT_LOG_FILTER)
 
         if not isinstance(handler.formatter, json_logger.JsonFormatter):
@@ -265,7 +270,7 @@ class logcontext(AbstractContextManager, ContextDecorator):
             args: List of keys to be removed as string arguments.
         """
         for key in args:
-            self._log_context.pop(key)
+            self._log_context.pop(key, None)
 
 
 class asynclogcontext(AbstractAsyncContextManager, AsyncContextDecorator):
@@ -308,6 +313,8 @@ def set_log_context(**kwargs):
         logcontext::set
     """
     ctx_mgr: logcontext = _LOG_CONTEXT_MGR.get()
+    if ctx_mgr is None:
+        raise RuntimeError('set_log_context requires an active logcontext')
     ctx_mgr.set(**kwargs)
 
 
@@ -319,4 +326,6 @@ def unset_log_context(*args):
         logcontext::unset
     """
     ctx_mgr: logcontext = _LOG_CONTEXT_MGR.get()
+    if ctx_mgr is None:
+        raise RuntimeError('unset_log_context requires an active logcontext')
     ctx_mgr.unset(*args)

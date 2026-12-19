@@ -34,27 +34,27 @@ class FetchResourceHandler[
             query=self._build_query(input_data)
         )
         result_elements = []
-        with (
-            tempfile.NamedTemporaryFile(
-                mode='w+', delete=True, encoding='utf-8', dir='/tmp', suffix='.json'
-            ) as output_file
-        ):
-            while True:
-                result = self._fetch_resource(query_params)
-                if self._dump_to_file:
-                    for item in result.data:
-                        json.dump(
-                            item.model_dump(), output_file, indent=2
-                        )
-                else:
-                    result_elements.extend(result.data)
-
-                if result.pagination_token:
-                    query_params = QueryDataParams(query=result.pagination_token)
-                else:
-                    break
-
-            if result_elements:
-                yield result_elements
+        while True:
+            result = self._fetch_resource(query_params)
+            result_elements.extend(result.data)
+            if result.pagination_token:
+                query_params = QueryDataParams(query=result.pagination_token)
             else:
-                yield Path(output_file.name)
+                break
+
+        if not self._dump_to_file:
+            yield result_elements
+            return
+
+        output_file = tempfile.NamedTemporaryFile(
+            mode='w', delete=False, encoding='utf-8', suffix='.json'
+        )
+        with output_file:
+            json.dump(
+                [
+                    item.model_dump() if isinstance(item, BaseModel) else item
+                    for item in result_elements
+                ],
+                output_file,
+            )
+        yield Path(output_file.name)

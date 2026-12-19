@@ -14,12 +14,10 @@ class TestAwsS3:
         mock_body.iter_chunks.return_value = [b"chunk1", b"chunk2"]
         mock_client.get_object.return_value = {'Body': mock_body}
 
-        # We need to be careful with TemporaryDirectory(delete=False)
-        # I'll mock it to control the directory
-        with patch('saigon.aws.s3.TemporaryDirectory') as mock_tmp:
+        with patch('saigon.aws.s3.mkdtemp') as mock_mkdtemp:
             import tempfile
             real_tmp = tempfile.mkdtemp()
-            mock_tmp.return_value.name = real_tmp
+            mock_mkdtemp.return_value = real_tmp
 
             try:
                 dest = s3_object_to_file(
@@ -30,6 +28,13 @@ class TestAwsS3:
                 assert dest.read_bytes() == b"chunk1chunk2"
             finally:
                 shutil.rmtree(real_tmp)
+
+    def test_s3_object_to_file_rejects_traversal(self):
+        mock_client = Mock()
+        mock_client.get_object.return_value = {'Body': Mock(iter_chunks=lambda: [b'x'])}
+        import pytest
+        with pytest.raises(ValueError, match='Unsafe'):
+            s3_object_to_file(mock_client, Bucket="b", Key="../etc/passwd")
 
     def test_s3_virtual_host_object_url(self):
         url = s3_virtual_host_object_url("us-east-1", "my-bucket", "my-key")
@@ -45,3 +50,9 @@ class TestAwsS3:
         }
         desc = s3_object_descriptor_from_event(event)
         assert desc == {'Bucket': 'my-bucket', 'Key': 'my-key'}
+
+        encoded = {
+            'bucket': {'name': 'my-bucket'},
+            'object': {'key': 'path/to/my+file.txt'}
+        }
+        assert s3_object_descriptor_from_event(encoded)['Key'] == 'path/to/my file.txt'

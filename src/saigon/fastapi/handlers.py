@@ -122,7 +122,7 @@ class RequestHandler[
 
             return result
         except HTTPException:
-            logger.exception('HTTP exception')
+            logger.warning('HTTP exception', exc_info=True)
             raise
         except Exception:
             logger.exception('Generic exception')

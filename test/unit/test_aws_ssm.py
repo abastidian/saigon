@@ -20,7 +20,7 @@ class TestAwsSsm:
         res = get_parameter_as_model(MyModel, "p1", ssm_client=mock_client)
         assert res.key1 == "v1"
         mock_client.get_parameter.assert_called_once_with(
-            Name="p1", WithDecryption=False
+            Name="p1", WithDecryption=True
         )
 
     def test_get_parameter_mapping_as_model(self):

@@ -2,8 +2,9 @@ import logging
 import os
 from zipfile import ZipFile
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 from io import BytesIO
+from urllib.parse import quote, unquote_plus
 from typing import List, TypedDict, Unpack, Optional
 
 import boto3
@@ -29,6 +30,14 @@ class S3ObjectDescriptor(TypedDict):
     """
     Bucket: str
     Key: str
+
+
+def _safe_relative_key(key: str) -> Path:
+    """Return a relative path for an S3 key, rejecting traversal and absolute paths."""
+    relative = Path(unquote_plus(key).lstrip('/'))
+    if relative.is_absolute() or '..' in relative.parts:
+        raise ValueError(f'Unsafe S3 object key: {key!r}')
+    return relative
 
 
 def s3_get_client() -> S3Client:
@@ -59,8 +68,8 @@ def s3_object_to_file(
         Path: The `pathlib.Path` object pointing to the downloaded temporary file.
     """
     file_object = s3_client.get_object(**kwargs)
-    tmp_dir = TemporaryDirectory(delete=False)
-    destination_filepath = Path.joinpath(Path(tmp_dir.name), kwargs['Key'])
+    tmp_dir = Path(mkdtemp(prefix='saigon-s3-'))
+    destination_filepath = tmp_dir.joinpath(_safe_relative_key(kwargs['Key']))
     if not destination_filepath.parent.exists():
         os.makedirs(destination_filepath.parent)
     with open(destination_filepath, 'wb') as file_handle:
@@ -97,7 +106,8 @@ def s3_object_unzip(
     saved_zip_dir = saved_zip_filepath.parent
     with ZipFile(saved_zip_filepath, 'r') as zObject:
         zObject.extractall(
-            path=saved_zip_dir
+            path=saved_zip_dir,
+            filter='data',
         )
 
     return [file for file in saved_zip_dir.iterdir() if file != saved_zip_filepath]
@@ -144,7 +154,7 @@ def s3_object_descriptor_from_event(event: S3EventData) -> S3ObjectDescriptor:
     """
     return dict(
         Bucket=event['bucket']['name'],
-        Key=event['object']['key']
+        Key=unquote_plus(event['object']['key'])
     )
 
 
@@ -167,6 +177,8 @@ def s3_virtual_host_object_url(
     Returns:
         str: The generated virtual-hosted style URL.
     """
+    encoded_key = quote(object_key, safe='/') if object_key else ''
     return (
-        f"https://{bucket}.s3.{region}.amazonaws.com" + (f"/{object_key}" if object_key else "")
+        f"https://{bucket}.s3.{region}.amazonaws.com"
+        + (f"/{encoded_key}" if encoded_key else "")
     )

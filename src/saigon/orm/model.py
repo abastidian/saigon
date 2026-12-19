@@ -60,7 +60,7 @@ def filter_unknown_model_fields(
             else field.alias if field.alias in model_data
             else None
         )
-        if column_name:
+        if column_name and model_data[column_name] is not None:
             data_params[name] = model_data[column_name]
 
     return data_params
@@ -138,9 +138,7 @@ def model_data_to_row_values(
             name: (
                 value if (
                     value is None
-                    or isinstance(value, Dict)
-                    or isinstance(value, bool)
-                    or isinstance(value, list)
+                    or isinstance(value, (Dict, bool, list, int, float))
                 )
                 else str(value)
             )
