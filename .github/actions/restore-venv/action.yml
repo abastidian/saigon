@@ -16,4 +16,7 @@ runs:
 
     - name: Add venv to PATH
       shell: bash
-      run: echo "${GITHUB_WORKSPACE}/.venv/bin" >> "$GITHUB_PATH"
+      run: |
+        chmod -R u+rwX,go+rX .venv
+        chmod +x .venv/bin/*
+        echo "${GITHUB_WORKSPACE}/.venv/bin" >> "$GITHUB_PATH"
