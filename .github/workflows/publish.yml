@@ -53,22 +53,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/restore-venv
 
-      - name: Verify release tag matches Hatch version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Clean env: hatchling/build only. Do not reuse the lint/test venv.
+      - name: Install build backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build hatchling
+
+      - name: Verify release tag matches package version
         run: |
           tag="${{ github.event.release.tag_name }}"
           tag="${tag#v}"
-          version="$(hatch version)"
+          version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/saigon/__init__.py)"
           echo "release tag (stripped): ${tag}"
-          echo "hatch version: ${version}"
+          echo "package version: ${version}"
           if [ "${tag}" != "${version}" ]; then
-            echo "Release tag must match Hatch version (src/saigon/__init__.py)."
+            echo "Release tag must match version in src/saigon/__init__.py."
             exit 1
           fi
 
       - name: Build sdist and wheel
-        run: hatch build
+        run: python -m build
 
       - uses: actions/upload-artifact@v4
         with:

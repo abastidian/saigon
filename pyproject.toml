@@ -48,6 +48,14 @@ backend = [
 extras = [
     "paramiko~=5.1.0"
 ]
+docs = [
+    "sphinx~=9.1.1",
+    "sphinx_rtd_theme~=3.1.0",
+    "sphinx_autodoc_typehints~=3.13.6"
+]
+
+# Tooling only — not published as a PyPI extra.
+[dependency-groups]
 dev = [
     "pytest~=9.2.0",
     "pytest_asyncio~=1.4.0",
@@ -58,12 +66,7 @@ dev = [
     "shellody~=0.14",
     "prompt_toolkit~=3.0.53",
     "hatch~=1.18.2",
-    "twine==7.0.0"
-]
-docs = [
-    "sphinx~=9.1.1",
-    "sphinx_rtd_theme~=3.1.0",
-    "sphinx_autodoc_typehints~=3.13.6"
+    "twine==7.0.0",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -86,7 +89,7 @@ skip-install = true
 path = ".venv"
 
 [tool.hatch.envs.default.scripts]
-install = "pip install --index-url https://pypi.org/simple/ '.[dev]'"
+install = "pip install --index-url https://pypi.org/simple/ '.[aws,backend,extras]' --group dev"
 lint = "saigon-lint"
 docs = "cd test && python -m sphinx -T -b html -d _build/doctrees -D language=en . html"
 package = [

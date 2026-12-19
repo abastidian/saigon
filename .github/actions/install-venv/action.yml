@@ -13,7 +13,7 @@ runs:
       run: |
         python -m venv .venv
         .venv/bin/python -m pip install --upgrade pip
-        .venv/bin/pip install '.[dev,aws,backend,extras]'
+        .venv/bin/pip install '.[aws,backend,extras]' --group dev
 
     - uses: actions/upload-artifact@v4
       with:
