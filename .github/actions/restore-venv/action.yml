@@ -1,0 +1,19 @@
+name: Restore Python venv
+description: Download the install-job venv and put it on PATH
+
+runs:
+  using: composite
+  steps:
+    # Recreate the same interpreter path the venv was built against.
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: python-venv
+        path: .venv
+
+    - name: Add venv to PATH
+      shell: bash
+      run: echo "${GITHUB_WORKSPACE}/.venv/bin" >> "$GITHUB_PATH"

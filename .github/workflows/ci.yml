@@ -10,40 +10,30 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: lint
+  install:
+    name: install
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-venv
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      # Hatch default env is skip-install + .venv; install into the runner instead.
-      - name: Install package with extras
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install '.[dev,aws,backend,extras]'
-
+  lint:
+    name: lint
+    needs: [install]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/restore-venv
       - name: Lint
         run: saigon-lint
 
   test:
     name: test
+    needs: [install]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install package with extras
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install '.[dev,aws,backend,extras]'
-
+      - uses: ./.github/actions/restore-venv
       - name: Test
         run: |
           cd test
