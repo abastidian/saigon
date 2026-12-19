@@ -75,6 +75,12 @@ class TestModels:
         assert url_params["MaxCount"] == 10
         assert url_params["MyField"] == "val"
 
+        from_query_string = QueryDataParams[Selection](
+            **{"MaxCount": 10, "my_field": "val"}
+        )
+        assert from_query_string.max_count == 10
+        assert from_query_string.query_selection.my_field == "val"
+
     def test_range(self):
         r = Range[int](start=1, end=10)
         assert r.length == 9

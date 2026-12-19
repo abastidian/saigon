@@ -1,0 +1,103 @@
+# Owner setup (once):
+# GitHub → Settings → Environments → create "pypi"
+#   URL: https://pypi.org/project/saigon-py/
+#   Optional: required reviewers; limit deployments to tags
+# GitHub → Settings → Branches → protect main; require CI jobs "lint" and "test"
+# PyPI → https://pypi.org/manage/project/saigon-py/settings/publishing/
+#   Trusted publisher: Owner=abastidian, Repository=saigon,
+#   Workflow=publish.yml, Environment=pypi
+# Do not add a PyPI API token as a GitHub secret.
+
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-venv
+
+  lint:
+    name: lint
+    needs: [install]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/restore-venv
+      - name: Lint
+        run: saigon-lint
+
+  test:
+    name: test
+    needs: [install]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/restore-venv
+      - name: Test
+        run: |
+          cd test
+          PYTHONPATH=../src pytest --log-cli-level=INFO
+
+  build:
+    name: build
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Clean env: hatchling/build only. Do not reuse the lint/test venv.
+      - name: Install build backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build hatchling
+
+      - name: Verify release tag matches package version
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          tag="${tag#v}"
+          version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/saigon/__init__.py)"
+          echo "release tag (stripped): ${tag}"
+          echo "package version: ${version}"
+          if [ "${tag}" != "${version}" ]; then
+            echo "Release tag must match version in src/saigon/__init__.py."
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+  publish:
+    name: publish
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/saigon-py/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
