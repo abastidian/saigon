@@ -25,9 +25,7 @@ class AsyncManagedToken[TokenType]:
     @property
     def needs_refresh(self) -> bool:
         """Check if the token has expired or doesn't exist."""
-        return self._token_expires_in <= (
-            datetime.now(tz=timezone.utc) + timedelta(seconds=30)
-        )
+        return self._token_expires_in <= datetime.now(tz=timezone.utc)
 
     async def __aenter__(self):
         await self._lock.acquire()

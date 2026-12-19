@@ -59,10 +59,10 @@ class _RestClientBase:
         Returns:
             str: The fully constructed service URL.
         """
-        target_port = self._service_port if service_port is None else service_port
+        target_port = service_port if service_port else self._service_port
         return (
             self._service_url
-            + (f":{target_port}" if target_port is not None else '')
+            + (f":{target_port}" if target_port else '')
             + self._api_prefix
         )
 
@@ -196,7 +196,7 @@ class _RestClientBase:
             Request: The constructed and potentially signed Request object.
         """
         service_base_url = (
-            self._build_service_url(service_port) if service_port is not None
+            self._build_service_url(service_port) if service_port
             else self._default_base_url
         )
         target_url = service_base_url + endpoint
