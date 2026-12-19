@@ -81,7 +81,7 @@ cognito-cli = "saigon_test.cli.cognito:main"
 
 [project.urls]
 "Source Code" = "https://github.com/abastidian/saigon"
-"Documentation" = "https://saigon.readthedocs.io/en/latest/"
+"Documentation" = "https://saigon.readthedocs.io/en/stable/"
 
 [tool.hatch.envs.default]
 detached=true
