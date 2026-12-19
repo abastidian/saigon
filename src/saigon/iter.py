@@ -6,6 +6,7 @@ __all__ = [
     'contains',
     'select',
     'reduce',
+    'convert',
     'apply'
 ]
 
@@ -93,12 +94,21 @@ def select[ItemType](
 def reduce[ItemType, ReduceType](
         item_list: Iterable[ItemType],
         reduce_function: Callable[[ItemType, Optional[ReduceType]], ReduceType]
-) -> ReduceType:
+) -> Optional[ReduceType]:
     result = None
     for item in item_list:
         result = reduce_function(item, result)
 
     return result
+
+
+def convert[ItemType, MappedType](
+        item_list: Iterable[ItemType],
+        map_function: Callable[[ItemType], Optional[MappedType]]
+):
+    return [
+        map_function(item) for item in item_list
+    ]
 
 
 def apply[ItemType](

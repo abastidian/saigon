@@ -18,7 +18,7 @@ dependencies = [
     "python_json_logger~=4.2.0",
     "pydantic~=2.13.5",
     "requests~=2.34.2",
-    "httpx~=0.28.1",
+    "httpx~=0.29.0",
 ]
 classifiers = [
     "Programming Language :: Python :: 3"
@@ -26,42 +26,42 @@ classifiers = [
 
 [project.optional-dependencies]
 aws = [
-    "boto3~=1.43.93",
+    "boto3~=1.44.17",
     "aws_lambda_typing~=2.20.0",
-    "mypy-boto3-s3~=1.43.93",
-    "mypy-boto3-sqs~=1.43.0",
-    "mypy_boto3_secretsmanager~=1.43.0",
-    "mypy_boto3_cognito_idp~=1.43.83",
-    "mypy_boto3_cognito_identity~=1.43.0",
-    "mypy-boto3-ssm~=1.43.53",
-    "pyjwt~=2.14.0",
+    "mypy-boto3-s3~=1.44.14",
+    "mypy-boto3-sqs~=1.44.0",
+    "mypy_boto3_secretsmanager~=1.44.2",
+    "mypy_boto3_cognito_idp~=1.44.7",
+    "mypy_boto3_cognito_identity~=1.44.7",
+    "mypy-boto3-ssm~=1.44.8",
+    "pyjwt~=2.15.1",
 ]
 orm = [
-    "sqlalchemy~=2.0.52",
+    "sqlalchemy~=2.1.9",
 ]
 fastapi = [
-    "fastapi~=0.141.1"
+    "fastapi~=0.165.0"
 ]
 backend = [
     "saigon-py[orm,fastapi]"
 ]
 extras = [
-    "paramiko~=5.0.0"
+    "paramiko~=5.1.0"
 ]
 dev = [
-    "pytest~=9.1.1",
+    "pytest~=9.2.0",
     "pytest_asyncio~=1.4.0",
-    "hypothesis~=6.168",
-    "python-dotenv~=1.2.3",
-    "flake8~=7.3.0",
-    "httpx~=0.28.1",
+    "hypothesis~=6.170.27",
+    "python-dotenv~=1.2.4",
+    "flake8~=7.5.0",
+    "httpx~=0.29.0",
     "shellody~=0.14",
     "prompt_toolkit~=3.0.53",
-    "hatch~=1.18.0",
+    "hatch~=1.18.2",
     "twine==7.0.0"
 ]
 docs = [
-    "sphinx~=9.1.0",
+    "sphinx~=9.1.1",
     "sphinx_rtd_theme~=3.1.0",
     "sphinx_autodoc_typehints~=3.13.6"
 ]
@@ -86,6 +86,7 @@ skip-install = true
 path = ".venv"
 
 [tool.hatch.envs.default.scripts]
+install = "pip install --index-url https://pypi.org/simple/ '.[dev]'"
 lint = "saigon-lint"
 docs = "cd test && python -m sphinx -T -b html -d _build/doctrees -D language=en . html"
 package = [

@@ -231,6 +231,16 @@ class QueryDataParams[QuerySelection: BaseModel](BaseModelNoExtra):
 
         return params_dict
 
+    @model_validator(mode='before')
+    def validate_model(cls, query_params: Any) -> Self:
+        if isinstance(query_params, dict):
+            return dict(
+                max_count=query_params.pop("MaxCount", None),
+                query=query_params
+            )
+
+        return query_params
+
     @classmethod
     def camelcase_keys(cls, object_dict: Dict[str, Any]) -> Dict[str, Any]:
         """

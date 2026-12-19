@@ -1,0 +1,111 @@
+# Owner setup (once):
+# GitHub → Settings → Environments → create "pypi"
+#   URL: https://pypi.org/project/saigon-py/
+#   Optional: required reviewers; limit deployments to tags
+# GitHub → Settings → Branches → protect main; require CI jobs "lint" and "test"
+# PyPI → https://pypi.org/manage/project/saigon-py/settings/publishing/
+#   Trusted publisher: Owner=abastidian, Repository=saigon,
+#   Workflow=publish.yml, Environment=pypi
+# Do not add a PyPI API token as a GitHub secret.
+
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install package with extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[dev,aws,backend,extras]'
+
+      - name: Lint
+        run: saigon-lint
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install package with extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[dev,aws,backend,extras]'
+
+      - name: Test
+        run: |
+          cd test
+          PYTHONPATH=../src pytest --log-cli-level=INFO
+
+  build:
+    name: build
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install hatch build
+
+      - name: Verify release tag matches Hatch version
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          tag="${tag#v}"
+          version="$(hatch version)"
+          echo "release tag (stripped): ${tag}"
+          echo "hatch version: ${version}"
+          if [ "${tag}" != "${version}" ]; then
+            echo "Release tag must match Hatch version (src/saigon/__init__.py)."
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+  publish:
+    name: publish
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/saigon-py/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
