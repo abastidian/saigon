@@ -187,7 +187,9 @@ class QueryDataParams[QuerySelection: BaseModel](BaseModelNoExtra):
         QuerySelection model.
 
         This method assumes that the `query_id` of the pagination token
-        contains a base64 encoded JSON string of the original query selection.
+        contains a URL-safe base64 encoded JSON string of the original query
+        selection. The token is not signed; do not treat client-supplied
+        query_id values as an authorization boundary.
 
         Args:
             selection_type (Type[QuerySelection]): The Pydantic model type to which the decoded
@@ -197,7 +199,9 @@ class QueryDataParams[QuerySelection: BaseModel](BaseModelNoExtra):
             QuerySelection: The decoded QuerySelection model.
         """
         query_selection_dict = json.loads(
-            base64.b64decode(self.pagination_token.query_id.encode()).decode()
+            base64.urlsafe_b64decode(
+                self.pagination_token.query_id.encode()
+            ).decode()
         )
         return selection_type(**query_selection_dict)
 
@@ -321,7 +325,11 @@ class Range[RangeType: object](BaseModelNoExtra):
         Returns:
             Self: The validated Range instance.
         """
-        if self.start and self.end and (self.start > self.end):
+        if (
+            self.start is not None
+            and self.end is not None
+            and self.start > self.end
+        ):
             raise ValueError('Invalid negative range; start must be <= end')
 
         return self
@@ -367,6 +375,7 @@ class TimeRange(Range[datetime]):
         )
     ]
 
+    @property
     @override
     def length(self) -> timedelta:
         """

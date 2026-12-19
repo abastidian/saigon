@@ -5,10 +5,14 @@ from saigon.aws.rest import SIGv4RequestAuthorizer
 
 
 class TestSigV4RequestAuthorizer:
+    @patch('saigon.aws.rest.PyJWKClient')
     @patch('saigon.aws.rest.jwt')
-    def test_login(self, mock_jwt):
+    def test_login(self, mock_jwt, mock_jwks):
         mock_cognito = Mock()
         mock_cognito.login_user.return_value = {'IdToken': 'dummy_token'}
+        mock_cognito.aws_region = 'us-east-1'
+        mock_cognito._config.user_pool_id = 'pool'
+        mock_cognito._config.client_id = 'client'
         mock_cognito.get_iam_credentials.return_value = {
             'AccessKeyId': 'ak',
             'SecretKey': 'sk',

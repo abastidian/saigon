@@ -1,12 +1,15 @@
 import uuid
 import json
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Optional, Tuple, override
 
 from requests import Request
 import jwt
+from jwt import PyJWKClient
 
 from botocore.awsrequest import AWSRequest
 from botocore.auth import SigV4Auth
+from botocore.credentials import Credentials
 
 from pydantic import Field, BaseModel
 
@@ -27,13 +30,20 @@ class SigV4Credentials(BaseModel):
     secret_key: str = Field(validation_alias='SecretKey')
     token: str = Field(validation_alias='SessionToken')
     user_id: uuid.UUID
+    expiration: Optional[datetime] = Field(
+        default=None, validation_alias='Expiration'
+    )
 
 
 class SIGv4RequestAuthorizer(RequestAuthorizer):
+    _CREDENTIAL_SKEW = timedelta(minutes=1)
+
     def __init__(self, cognito_client: CognitoClient):
         self._client = cognito_client
         self._current_user: Optional[str] = None
         self._logins: Dict[str, SigV4Credentials] = {}
+        self._id_tokens: Dict[str, str] = {}
+        self._jwks_client: Optional[PyJWKClient] = None
 
     @property
     def current_user(self) -> Optional[Tuple[str, uuid.UUID]]:
@@ -43,9 +53,9 @@ class SIGv4RequestAuthorizer(RequestAuthorizer):
             Optional[Tuple[str, uuid.UUID]]: A tuple containing the username and
                 their UUID if a user is logged in, otherwise None.
         """
-        return (
-            self._current_user, self._logins[self._current_user]['user_id']
-        ) if self._current_user else None
+        if not self._current_user:
+            return None
+        return self._current_user, self._logins[self._current_user].user_id
 
     def login(
             self, username: str, password: str
@@ -61,23 +71,16 @@ class SIGv4RequestAuthorizer(RequestAuthorizer):
             password (str): The password for login.
 
         Returns:
-            Tuple[uuid.UUID, SigV4Credentials]: A tuple containing the user's UUID
-                and the AWS IAM credentials obtained from Cognito.
+            SigV4Credentials: The AWS IAM credentials obtained from Cognito.
         """
         login_result = self._client.login_user(
             username, password
         )
-        user_id = uuid.UUID(
-            jwt.decode(
-                login_result['IdToken'],
-                options={"verify_signature": False},
-                algorithms=["RS256"]
-            ).get('sub')
-        )
-        login_credentials = self._client.get_iam_credentials(
-            login_result['IdToken']
-        )
+        id_token = login_result['IdToken']
+        user_id = uuid.UUID(self._decode_id_token(id_token).get('sub'))
+        login_credentials = self._client.get_iam_credentials(id_token)
         self._current_user = username
+        self._id_tokens[username] = id_token
         self._logins[username] = SigV4Credentials(
             **login_credentials, user_id=user_id
         )
@@ -104,6 +107,54 @@ class SIGv4RequestAuthorizer(RequestAuthorizer):
         self._current_user = username
         return credentials.user_id
 
+    def _decode_id_token(self, id_token: str) -> dict:
+        config = getattr(self._client, '_config', None)
+        region = getattr(self._client, 'aws_region', None)
+        user_pool_id = getattr(config, 'user_pool_id', None)
+        client_id = getattr(config, 'client_id', None)
+        if not (region and user_pool_id):
+            raise ValueError(
+                'Cognito user pool id and region are required to verify IdToken'
+            )
+        jwks_url = (
+            f"https://cognito-idp.{region}.amazonaws.com/"
+            f"{user_pool_id}/.well-known/jwks.json"
+        )
+        if self._jwks_client is None:
+            self._jwks_client = PyJWKClient(jwks_url)
+        signing_key = self._jwks_client.get_signing_key_from_jwt(id_token)
+        return jwt.decode(
+            id_token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=client_id,
+        )
+
+    def _ensure_fresh_credentials(self) -> SigV4Credentials:
+        credentials = self._logins[self._current_user]
+        expiration = credentials.expiration
+        if expiration is not None and expiration.tzinfo is None:
+            expiration = expiration.replace(tzinfo=timezone.utc)
+        if (
+            expiration is not None
+            and expiration <= datetime.now(timezone.utc) + self._CREDENTIAL_SKEW
+        ):
+            id_token = self._id_tokens[self._current_user]
+            refreshed = self._client.get_iam_credentials(id_token)
+            credentials = SigV4Credentials(
+                **refreshed, user_id=credentials.user_id
+            )
+            self._logins[self._current_user] = credentials
+        return credentials
+
+    @staticmethod
+    def _signing_body(data) -> str | bytes:
+        if data in (None, ''):
+            return ''
+        if isinstance(data, (str, bytes)):
+            return data
+        return json.dumps(data, separators=(',', ':'), ensure_ascii=False)
+
     @override
     def authorize(self, request: Request) -> Request:
         """Implementation that signs an AWSRequest using SigV4 authentication with
@@ -122,15 +173,21 @@ class SIGv4RequestAuthorizer(RequestAuthorizer):
         if not self._current_user:
             raise ValueError('User is not logged in')
 
+        credentials = self._ensure_fresh_credentials()
+        body = self._signing_body(request.data)
         aws_signed_request = AWSRequest(
             method=request.method,
             url=request.url,
             headers=request.headers,
-            data=json.dumps(request.data) if request.data else "",
+            data=body,
             params=request.params
         )
         SigV4Auth(
-            self._logins.get(self._current_user),
+            Credentials(
+                credentials.access_key,
+                credentials.secret_key,
+                credentials.token,
+            ),
             "execute-api",
             self._client.aws_region
         ).add_auth(aws_signed_request)
@@ -139,7 +196,7 @@ class SIGv4RequestAuthorizer(RequestAuthorizer):
             method=aws_signed_request.method,
             url=aws_signed_request.url,
             headers=aws_signed_request.headers,
-            data=request.data,
+            data=body,
             params=aws_signed_request.params
         )
 

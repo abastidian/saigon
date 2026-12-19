@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from contextvars import ContextVar
 from typing import Annotated, Optional, Type
 
@@ -117,12 +117,17 @@ def validate_query_date_range(
         return None
 
     if end_time is None:
-        end_time = datetime.now()
+        end_time = datetime.now(timezone.utc)
 
     if start_time is None:
         start_time = datetime(
-            year=1, month=1, day=1, hour=0, minute=0, microsecond=0
+            year=1, month=1, day=1, hour=0, minute=0, microsecond=0,
+            tzinfo=timezone.utc,
         )
+    if start_time.tzinfo is None:
+        start_time = start_time.replace(tzinfo=timezone.utc)
+    if end_time.tzinfo is None:
+        end_time = end_time.replace(tzinfo=timezone.utc)
 
     return TimeRange(
         start=start_time, end=end_time
@@ -162,7 +167,7 @@ def validation_error_exception_handler(
         # In a real app, you might want to log the unexpected exception.
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": f"{exc}"},
+            content={"detail": "internal server error"},
         )
 
 
@@ -229,7 +234,7 @@ class LogMiddleware[ContextType: HeaderContext](BaseHTTPMiddleware):
                 'Received request',
                 extra=dict(
                     method=request.method,
-                    url=str(request.url)
+                    url=str(request.url.replace(query='')),
                 )
             )
 
@@ -364,7 +369,7 @@ def create_app[Context: HeaderContext](
     app = FastAPI(
         root_path=root_path, **kwargs
     )
-    app.add_middleware(LogMiddleware, logger=logger)
+    app.add_middleware(LogMiddleware, logger=logger, context_type=context_type)
     app.add_exception_handler(ValidationError, validation_error_exception_handler)
     app.include_router(
         api_router, dependencies=[RouteContext.create_dependency(context_type)]

@@ -1,3 +1,4 @@
+import json
 import time
 from pathlib import Path
 from functools import cached_property
@@ -58,10 +59,10 @@ class _RestClientBase:
         Returns:
             str: The fully constructed service URL.
         """
-        target_port = service_port if service_port else self._service_port
+        target_port = self._service_port if service_port is None else service_port
         return (
             self._service_url
-            + (f":{target_port}" if target_port else '')
+            + (f":{target_port}" if target_port is not None else '')
             + self._api_prefix
         )
 
@@ -92,6 +93,10 @@ class _RestClientBase:
         return 'application/json'
 
     @staticmethod
+    def _media_type(content_type: str) -> str:
+        return (content_type or '').split(';', 1)[0].strip().lower()
+
+    @staticmethod
     def _serialize_body(content_type: str, content: RequestBodyContent) -> object:
         """Serialize request body according to the resolved Content-Type.
 
@@ -105,8 +110,12 @@ class _RestClientBase:
         Raises:
             ValueError: If content_type is 'application/xml' and content is a BaseModel instance.
         """
-        match content_type:
-            case 'application/json' | 'application/x-www-form-urlencoded':
+        match _RestClientBase._media_type(content_type):
+            case 'application/json':
+                if isinstance(content, (str, bytes)):
+                    return content
+                return to_jsonable_python(content)
+            case 'application/x-www-form-urlencoded':
                 return to_jsonable_python(content)
             case 'application/xml':
                 if isinstance(content, BaseModel):
@@ -136,9 +145,16 @@ class _RestClientBase:
         """
         if data is None:
             return {}
-        if content_type == 'application/json':
-            return {'json': data}
-        if content_type == 'application/x-www-form-urlencoded':
+        media_type = _RestClientBase._media_type(content_type)
+        if media_type == 'application/json':
+            if isinstance(data, (str, bytes)):
+                return {'content': data}
+            return {
+                'content': json.dumps(
+                    data, separators=(',', ':'), ensure_ascii=False
+                )
+            }
+        if media_type == 'application/x-www-form-urlencoded':
             return {'data': data}
         return {'content': data}
 
@@ -180,7 +196,7 @@ class _RestClientBase:
             Request: The constructed and potentially signed Request object.
         """
         service_base_url = (
-            self._build_service_url(service_port) if service_port
+            self._build_service_url(service_port) if service_port is not None
             else self._default_base_url
         )
         target_url = service_base_url + endpoint
@@ -228,13 +244,13 @@ class _RestClientBase:
             return EmptyContent()
 
         if issubclass(response_type, BasicRestResponse):
-            return BasicRestResponse(
+            return response_type(
                 status_code=response.status_code,
                 content=response.text
             )
 
         response_content_type = _RestClientBase._resolve_content_type(dict(response.headers))
-        if response_content_type.startswith('application/json'):
+        if _RestClientBase._media_type(response_content_type) == 'application/json':
             return response_type.model_validate_json(response.content)
 
         return BasicRestResponse(
@@ -283,7 +299,7 @@ class AsyncRestClient(_RestClientBase):
             service_url: str,
             service_port: int | None = None,
             api_prefix='',
-            authorizer=AsyncNoAuthRequestAuthorizer(),
+            authorizer: AsyncRequestAuthorizer | None = None,
             http_client: httpx.AsyncClient | None = None
     ):
         """Initializes the RestClientBase.
@@ -295,7 +311,7 @@ class AsyncRestClient(_RestClientBase):
                 Defaults to an empty string.
         """
         super().__init__(service_url, service_port, api_prefix=api_prefix)
-        self._authorizer = authorizer
+        self._authorizer = authorizer or AsyncNoAuthRequestAuthorizer()
         self._client = http_client or httpx.AsyncClient()
 
     async def close(self):
@@ -489,7 +505,7 @@ class RestClient(_RestClientBase):
             service_url: str,
             service_port: int | None = None,
             api_prefix: Optional[str] = '',
-            authorizer=NoAuthRequestAuthorizer(),
+            authorizer: RequestAuthorizer | None = None,
             http_client: httpx.Client | None = None
     ):
         """Initializes the RestClientBase.
@@ -501,7 +517,7 @@ class RestClient(_RestClientBase):
                 Defaults to an empty string.
         """
         super().__init__(service_url, service_port, api_prefix)
-        self._authorizer = authorizer
+        self._authorizer = authorizer or NoAuthRequestAuthorizer()
         self._client = http_client or httpx.Client()
 
     def close(self):
@@ -693,6 +709,7 @@ class BackendRestClient(RestClient):
             alb_dns: str,
             service_port: int,
             api_version: str,
+            scheme: str = 'https',
             http_client: httpx.Client | None = None
     ):
         """Initializes the BackendRestClient.
@@ -704,7 +721,7 @@ class BackendRestClient(RestClient):
             api_version (str): The API version prefix for the endpoints (e.g., "v1").
         """
         super().__init__(
-            f"http://{alb_dns}",
+            f"{scheme}://{alb_dns}",
             service_port,
             f"/{api_version}",
             http_client=http_client

@@ -197,15 +197,11 @@ class DbConnector:
             DbExecutionError: All SQLAlchemy exceptions are caught and re-raised
                 as `DbExecutionError`.
         """
-        if (connection := self.connection) is None:
-            # SQLAlchemy uses an implicit connection here with close_with_result=True.
-            # Exhausting the ResultProxy will close the connection.
-            with self.engine.begin() as conn:
-                return conn.execute(obj, **kwargs)
-
         try:
+            if (connection := self.connection) is None:
+                with self.engine.begin() as conn:
+                    return conn.execute(obj, **kwargs)
             return connection.execute(obj, **kwargs)
-
         except sqlalchemy.exc.SQLAlchemyError as err:
             raise DbExecutionError(str(err)) from err
 
@@ -256,7 +252,7 @@ class AbstractDbManager(abc.ABC):
     working with a `DbConnector` instance.
     """
 
-    __meta = None
+    _meta = None
 
     def __init__(
             self,
@@ -291,7 +287,7 @@ class AbstractDbManager(abc.ABC):
         Returns:
             sqlalchemy.MetaData: The reflected database metadata.
         """
-        return cls.__meta
+        return cls.__dict__.get('_meta')
 
     def transaction(self) -> AbstractContextManager:
         """
@@ -436,7 +432,7 @@ class AbstractDbManager(abc.ABC):
             select_statement = select_statement.limit(query_params.max_count)
 
         if query_offset := (
-            pagination_token.next_token_as_offset if pagination_token else None
+            pagination_token.offset if pagination_token else None
         ):
             select_statement = select_statement.offset(query_offset)
 
@@ -455,7 +451,7 @@ class AbstractDbManager(abc.ABC):
         # Return a pagination token based on query and result
         if row_count == query_params.max_count:
             if pagination_token:
-                pagination_token.next_token_as_offset = query_offset + row_count
+                pagination_token.next_token = (query_offset or 0) + row_count
             else:
                 # codify the custom selection
                 pagination_token = QueryDataPaginationToken.from_offset(
@@ -522,10 +518,11 @@ class AbstractDbManager(abc.ABC):
         # restarting the service. This should be a safe assumption since we will need
         # to restart the service in order to have it consume table changes, but it
         # is something we need to keep in mind.
-        if self.__class__.__meta is None:
-            self.__class__.__meta = self.db_connector.reflect(retries, schema)
+        cls = type(self)
+        if '_meta' not in cls.__dict__ or cls._meta is None:
+            cls._meta = self.db_connector.reflect(retries, schema)
 
-        return self.__class__.__meta
+        return cls._meta
 
 
 @contextmanager
@@ -563,6 +560,10 @@ def transaction_context(db_connector: DbConnector) -> sqlalchemy.Connection:
         except DbExecutionError as e:
             print(f"Transaction failed: {e}")
     """
+    if db_connector.connection is not None:
+        yield db_connector.connection
+        return
+
     previous_token = None
     try:
         with db_connector.engine.begin() as connection:

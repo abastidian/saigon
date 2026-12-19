@@ -27,6 +27,8 @@ class _FeatureFlagsMeta(type):
         if not isinstance(flag_spec[0], type):
             raise ValueError('flag type not provided')
 
+        if _FeatureFlagsMeta._repository is None:
+            raise RuntimeError('FeatureFlags repository is not configured')
         return _FeatureFlagsMeta._repository.get_by_name(
             flag_spec[0], flag_spec[1]
         )

@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 from typing import Dict, Callable, Iterable, Type, List, Generator
@@ -53,20 +54,31 @@ class S3WriterHandler(EventHandler[WriterHandlerInput, None]):
                 f" to dest={input_data.target_key}@{input_data.bucket}"
             )
             if isinstance(input_data.content, BaseModel):
-                content = input_data.content.model_dump(
-                    exclude_none=True
+                content = json.dumps(
+                    input_data.content.model_dump(exclude_none=True)
                 )
             elif isinstance(input_data.content, List):
                 content = json.dumps(
                     [
-                        element.content.model_dump(exclude_none=True)
+                        (
+                            element.model_dump(exclude_none=True)
+                            if isinstance(element, BaseModel)
+                            else element
+                        )
                         for element in input_data.content
                     ]
                 )
             elif isinstance(input_data.content, Dict):
                 content = json.dumps(input_data.content)
+            elif isinstance(input_data.content, bytes):
+                self._s3_client.put_object(
+                    Bucket=input_data.bucket,
+                    Key=input_data.target_key,
+                    Body=input_data.content,
+                )
+                return
             else:
-                content = input_data.content
+                content = str(input_data.content)
 
             self._s3_client.put_object(
                 Bucket=input_data.bucket,
@@ -86,6 +98,7 @@ def write_to_s3[InputData](
         s3_handler = S3WriterHandler()
 
         @wraps(on_event)
+        @contextmanager
         def wrap_with_write(
                 handler, input_data: InputData, **kwargs
         ) -> Generator[HandlerInputContent]:
@@ -97,7 +110,7 @@ def write_to_s3[InputData](
                         content=result
                     )
                 )
-                return result
+                yield result
 
         return wrap_with_write
 

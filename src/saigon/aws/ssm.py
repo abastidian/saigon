@@ -72,7 +72,7 @@ class AwsSsmBaseDbEnv(BaseDbEnv):
 def get_parameter_as_model[TargetModel: BaseModel](
         model_type: Type[TargetModel],
         parameter: str,
-        with_decryption: Optional[bool] = False,
+        with_decryption: Optional[bool] = True,
         ssm_client: Optional[SSMClient] = None,
 ) -> TargetModel:
     """Retrieves a parameter from AWS SSM and deserializes it as JSON into a
@@ -82,7 +82,7 @@ def get_parameter_as_model[TargetModel: BaseModel](
         model_type (Type[TargetModel]): The Pydantic model class to deserialize the parameters into.
         parameter (str): Name or ARN of the parameter
         with_decryption (Optional[bool]): whether decrpytion is applied to the parameter
-            Defaults to False.
+            Defaults to True.
         ssm_client (Optional[SSMClient]): An optional Boto3 SSM client.
             If None, a new client will be created. Defaults to None.
 
@@ -100,7 +100,7 @@ def get_parameter_as_model[TargetModel: BaseModel](
 def get_parameter_mapping_as_model[TargetModel: BaseModel](
         model_type: Type[TargetModel],
         param_mapping: Dict[str, str],
-        with_decryption: Optional[bool] = False,
+        with_decryption: Optional[bool] = True,
         ssm_client: Optional[SSMClient] = None,
         **kwargs
 ) -> TargetModel:
@@ -111,7 +111,7 @@ def get_parameter_mapping_as_model[TargetModel: BaseModel](
         model_type (Type[TargetModel]): The Pydantic model class to deserialize the parameters into.
         param_mapping (Dict[str]): Mapping of parameter names or ARNs to model attributes
         with_decryption (Optional[bool]): whether decrpytion is applied to the parameters.
-            Defaults to False.
+            Defaults to True.
         ssm_client (Optional[SSMClient]): An optional Boto3 SSM client.
             If None, a new client will be created. Defaults to None.
         **kwargs: extra model parameters if necessary to successfully construct the
@@ -127,6 +127,9 @@ def get_parameter_mapping_as_model[TargetModel: BaseModel](
     response = ssm_client.get_parameters(
         Names=list(param_mapping.keys()), WithDecryption=with_decryption
     )
+    invalid = response.get('InvalidParameters') or []
+    if invalid:
+        raise ValueError(f'SSM parameters not found: {invalid}')
     return model_type.model_validate(
         dict(
             {

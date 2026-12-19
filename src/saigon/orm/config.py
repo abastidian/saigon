@@ -2,6 +2,7 @@ import abc
 import os
 from typing import Optional, List, Type, override
 from functools import cached_property
+from urllib.parse import quote_plus
 
 from pydantic import BaseModel
 
@@ -91,7 +92,7 @@ class PostgreSQLCredentials(DbCredentials):
         # Expected Output: postgresql+psycopg://pguser:pgpass@my-pg-server:5433/mydb?sslmode=require
     """
     port: int = 5432
-    ssl_mode: str = 'prefer'
+    ssl_mode: str = 'require'
 
     @property
     @override
@@ -103,7 +104,8 @@ class PostgreSQLCredentials(DbCredentials):
         """
         url = (
             f"postgresql+psycopg://"
-            f"{self.username}:{self.password}@{self.host_url}/{self.database}"
+            f"{quote_plus(self.username)}:{quote_plus(self.password)}"
+            f"@{self.host_url}/{quote_plus(self.database)}"
             f"?sslmode={self.ssl_mode}"
         )
         if self.connect_timeout:
@@ -145,7 +147,8 @@ class MySQLCredentials(DbCredentials):
         """
         return (
             f"mysql+mysqlconnector://"
-            f"{self.username}:{self.password}@{self.host_url}/{self.database}"
+            f"{quote_plus(self.username)}:{quote_plus(self.password)}"
+            f"@{self.host_url}/{quote_plus(self.database)}"
         )
 
 

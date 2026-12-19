@@ -1,3 +1,4 @@
+import logging
 from typing import Dict, Protocol, Union, Iterable, Type
 
 from pydantic import BaseModel
@@ -8,6 +9,8 @@ from mypy_boto3_sqs.client import SQSClient
 import sqlalchemy
 
 from ...orm.connection import DbConnector
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     'SqlStatementBuilder',
@@ -142,7 +145,15 @@ class SqsToRdsForwarder[ModelTypeDef: BaseModel]():
             **kwargs
         )
         for message in receive_result.get('Messages', []):
-            # In a real-world scenario, successful processing should be followed
-            # by deleting the message from the queue using its ReceiptHandle.
-            # This example focuses solely on forwarding to RDS.
-            self.forward_message(message['Body'])
+            try:
+                self.forward_message(message['Body'])
+            except Exception:
+                logger.exception(
+                    'Failed to forward SQS message id=%s',
+                    message.get('MessageId'),
+                )
+                continue
+            self._sqs_client.delete_message(
+                QueueUrl=self._sqs_queue_url,
+                ReceiptHandle=message['ReceiptHandle'],
+            )
